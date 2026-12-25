@@ -191,3 +191,8 @@ tfoot td{background:var(--surface-2);font-weight:700;border-top:1px solid var(--
 }
 @media (max-width:480px){.tiles{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:no-preference){.modal .box{animation:pop .15s ease-out}@keyframes pop{from{transform:translateY(8px);opacity:.6}}}
+
+/* Tài khoản chỉ xem: khóa cả nhóm ô nhập, chữ vẫn rõ */
+fieldset.khoa{border:0;margin:0;padding:0;min-width:0}
+fieldset.khoa:disabled input,fieldset.khoa:disabled select,fieldset.khoa:disabled textarea{opacity:1;color:var(--fg);-webkit-text-fill-color:var(--fg);cursor:default}
+fieldset.khoa:disabled ::placeholder{color:var(--muted);-webkit-text-fill-color:var(--muted)}

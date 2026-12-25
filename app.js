@@ -62,6 +62,7 @@ let toastT;
 function toast(msg, err) { const t = $('#toast'); t.textContent = msg; t.className = 'toast' + (err ? ' err' : ''); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, err ? 5000 : 2800); }
 
 async function rpc(fn, args = {}, withSession = true) {
+  if (isXem() && RPC_GHI.includes(fn)) throw new Error('Tài khoản chỉ xem, không thực hiện được thao tác này');
   const body = withSession ? { p_phien: S.phien, ...args } : args;
   const r = await fetch(`${C.SUPABASE_URL}/rest/v1/rpc/${fn}`, {
     method: 'POST', headers: { apikey: C.SUPABASE_KEY, 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body)
@@ -87,7 +88,9 @@ const S = {
   f: { q: '', tinh: '', tt: '', td: '', lct: '' }, st: '', kv: '', sort: 'pct', lim: 80,
   pbs: [], pbId: null, pbRows: null, pbEdit: {}, tk: null, nk: null, nkQ: '', ch: null, form: null, sel: new Set()
 };
-const isQT = () => S.user && S.user.vai_tro === 'quan_tri';
+const isXem = () => !!S.user && S.user.vai_tro === 'chi_xem';            // chỉ xem: thấy như quản trị, không thao tác
+const isQT = () => !!S.user && ['quan_tri', 'chi_xem'].includes(S.user.vai_tro); // phạm vi NHÌN THẤY toàn quốc
+const RPC_GHI = ['dang_ky_po', 'cap_nhat_po', 'xoa_po', 'duyet_po', 'tu_choi_po', 'luu_hd', 'xoa_hd', 'tao_pb', 'luu_pb', 'ap_dung_pb', 'xoa_pb', 'luu_cau_hinh', 'luu_email_tinh', 'dat_mk_tai_khoan', 'cap_mk_ngau_nhien', 'khoa_tai_khoan'];
 const curHd = () => S.hds.find(h => h.id === S.hdId) || null;
 
 function stat(dk, hm) {
@@ -187,7 +190,7 @@ const NO_HD_TABS = ['hd', 'taikhoan', 'cauhinh'];
 
 function render(loading) {
   const u = S.user, hd = curHd();
-  const tabs = isQT() ? TABS_QT : TABS_TINH;
+  const tabs = isXem() ? TABS_QT.filter(t => t[0] !== 'dangky') : isQT() ? TABS_QT : TABS_TINH;
   if (!tabs.some(t => t[0] === S.tab)) S.tab = 'tongquan';
   const ds = S.hds.filter(h => h.loai === S.loai);
   const nams = [...new Set(ds.map(h => h.nam))].sort((a, b) => b - a);
@@ -198,7 +201,7 @@ function render(loading) {
   <header class="topbar">
     <div class="brand"><div class="mark">PO</div><div><b>PO Manager HĐ khung</b><span>${esc(C.DON_VI)}</span></div></div>
     <div class="sp"></div>
-    <div class="userchip" title="${esc(u.ho_ten || '')}"><span class="av">${esc((u.tinh_ma || 'QT').slice(0, 3))}</span><span class="nm">${esc(isQT() ? (u.ho_ten || u.ten_dn) : 'Viettel ' + u.tinh_ten)}</span></div>
+    <div class="userchip" title="${esc(u.ho_ten || '')}"><span class="av">${esc((u.tinh_ma || (isXem() ? 'XEM' : 'QT')).slice(0, 3))}</span><span class="nm">${esc(isXem() ? u.ten_dn : isQT() ? (u.ho_ten || u.ten_dn) : 'Viettel ' + u.tinh_ten)}</span>${isXem() ? '<span class="pill k-info" style="margin-left:6px">Chỉ xem</span>' : ''}</div>
     <button class="iconbtn" data-act="doiMk" title="Đổi mật khẩu" aria-label="Đổi mật khẩu">${ic('key')}</button>
     <button class="iconbtn" data-act="logout" title="Đăng xuất" aria-label="Đăng xuất">${ic('logout')}</button>
   </header>
@@ -226,7 +229,7 @@ function render(loading) {
 function view() {
   if (!S.hdId && !NO_HD_TABS.includes(S.tab)) {
     return `<div class="card empty">${ic(LOAI[S.loai].ic)}<div>Chưa có hợp đồng khung <b>${esc(LOAI[S.loai].ten)}</b>.</div>
-      ${isQT() ? `<div style="margin-top:12px"><button class="btn primary" data-act="hdMoi">${ic('plus')}Thêm HĐ khung ${esc(LOAI[S.loai].ngan)}</button></div>` : ''}</div>`;
+      ${isQT() && !isXem() ? `<div style="margin-top:12px"><button class="btn primary" data-act="hdMoi">${ic('plus')}Thêm HĐ khung ${esc(LOAI[S.loai].ngan)}</button></div>` : ''}</div>`;
   }
   const V = { tongquan: isQT() ? vTongQuan : vDonVi, po: vPO, duyet: vDuyet, dangky: vDangKy, hanmuc: vHanMuc, hd: vHd, taikhoan: vTaiKhoan, nhatky: vNhatKy, cauhinh: vCauHinh, toanquoc: vToanQuoc };
   return V[S.tab]();
@@ -338,7 +341,7 @@ function vPO() {
       <select id="fTd" data-f="td" aria-label="Tiến độ"><option value="">Mọi tiến độ</option>${TIEN_DO.map(t => `<option ${S.f.td === t ? 'selected' : ''}>${t}</option>`).join('')}</select>
       ${lcts.length > 1 ? `<select id="fLct" data-f="lct" aria-label="Loại công trình"><option value="">Mọi loại CT</option>${lcts.map(t => `<option ${S.f.lct === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''}
     </div><div class="g"><span class="muted small">${L.length} PO · <b style="color:var(--fg)" class="num">${fmt(tot)} đ</b>${qt ? ` · QT ${fmt(qt)} đ` : ''}</span>
-      <button class="btn sm primary" data-act="tab" data-v="dangky">${ic('plus')}${isQT() ? 'Nhập PO' : 'Đăng ký PO'}</button></div></div>
+      ${isXem() ? '' : `<button class="btn sm primary" data-act="tab" data-v="dangky">${ic('plus')}${isQT() ? 'Nhập PO' : 'Đăng ký PO'}</button>`}</div></div>
   <div class="tbl"><table><thead><tr><th>Ngày ký</th>${isQT() ? '<th>Tỉnh</th>' : ''}<th>Số P/O</th><th>Nội dung</th><th class="num">Chưa VAT (đ)</th><th class="num">Gồm VAT (đ)</th><th class="num">Quyết toán (đ)</th><th>Tiến độ</th><th>Trạng thái</th></tr></thead>
   <tbody>${shown.map(p => `<tr class="click" data-act="xemPo" data-v="${p.id}"><td style="white-space:nowrap">${dmy(p.ngay_ky)}</td>${isQT() ? `<td><b>${p.tinh_ma}</b></td>` : ''}
     <td class="mono" style="max-width:230px;overflow-wrap:anywhere">${esc(p.so_po)}</td><td><div class="nd">${esc(p.noi_dung)}</div></td>
@@ -353,15 +356,15 @@ function vDuyet() {
   if (!L.length) return `<div class="card empty">${ic('check')}<div>Không có PO nào đang chờ duyệt.</div></div>`;
   const rs = Object.fromEntries(rows().map(x => [x.ma, x]));
   return `<div class="toolbar"><span class="muted small">Sắp theo thời gian gửi. Nhãn tuổi vàng từ 3 ngày, đỏ từ 7 ngày.</span>
-    <div class="g"><button class="btn sm ok" data-act="duyetChon" ${S.sel.size ? '' : 'disabled'}>${ic('check')}Duyệt ${S.sel.size || ''} PO đã chọn</button></div></div>
-  <div class="tbl"><table><thead><tr><th><input type="checkbox" id="selAll" aria-label="Chọn tất cả" ${S.sel.size === L.length ? 'checked' : ''}></th><th>Gửi lúc</th><th>Tỉnh</th><th>Số P/O</th><th>Nội dung</th><th class="num">Gồm VAT (đ)</th><th class="num">Tỷ lệ sau duyệt</th><th></th></tr></thead>
+    ${isXem() ? '' : `<div class="g"><button class="btn sm ok" data-act="duyetChon" ${S.sel.size ? '' : 'disabled'}>${ic('check')}Duyệt ${S.sel.size || ''} PO đã chọn</button></div>`}</div>
+  <div class="tbl"><table><thead><tr>${isXem() ? '' : `<th><input type="checkbox" id="selAll" aria-label="Chọn tất cả" ${S.sel.size === L.length ? 'checked' : ''}></th>`}<th>Gửi lúc</th><th>Tỉnh</th><th>Số P/O</th><th>Nội dung</th><th class="num">Gồm VAT (đ)</th><th class="num">Tỷ lệ sau duyệt</th><th></th></tr></thead>
   <tbody>${L.map(p => { const x = rs[p.tinh_ma], age = Math.floor((Date.now() - new Date(p.created_at)) / 864e5), ak = age >= 7 ? 'k-crit' : age >= 3 ? 'k-warn' : 'k-none';
     const after = x ? (x.dk + Number(p.gt_gom_vat)) : 0;
-    return `<tr><td><input type="checkbox" data-sel="${p.id}" ${S.sel.has(p.id) ? 'checked' : ''} aria-label="Chọn PO ${esc(p.so_po)}"></td>
+    return `<tr>${isXem() ? '' : `<td><input type="checkbox" data-sel="${p.id}" ${S.sel.has(p.id) ? 'checked' : ''} aria-label="Chọn PO ${esc(p.so_po)}"></td>`}
       <td style="white-space:nowrap">${dmyhm(p.created_at)}<br><span class="pill ${ak}">${age} ngày</span></td><td><b>${p.tinh_ma}</b></td>
       <td class="mono" style="max-width:220px;overflow-wrap:anywhere">${esc(p.so_po)}</td><td><div class="nd">${esc(p.noi_dung)}</div><span class="muted small">${esc(p.nguoi_tao || '')}</span></td>
       <td class="num"><b>${fmt(p.gt_gom_vat)}</b></td><td><div class="pct">${x ? bar(after, x.hm) : ''}<span>${x && x.hm ? pctf(after / x.hm) : '—'}</span></div></td>
-      <td><button class="btn sm" data-act="xemPo" data-v="${p.id}">Xem / duyệt</button></td></tr>`; }).join('')}</tbody></table></div>`;
+      <td><button class="btn sm" data-act="xemPo" data-v="${p.id}">${isXem() ? 'Xem' : 'Xem / duyệt'}</button></td></tr>`; }).join('')}</tbody></table></div>`;
 }
 
 /* ---------- Đăng ký / nhập PO ---------- */
@@ -616,12 +619,12 @@ function dtOpts(cur) {
 }
 async function xemPo(id) {
   const p = S.po.find(x => x.id === Number(id)); if (!p) return;
-  const qt = isQT(), sua = qt || true, tinh = S.th.find(x => x.tinh_ma === p.tinh_ma);
-  const canWithdraw = !qt && ['cho_duyet', 'tu_choi'].includes(p.trang_thai);
+  const xem = isXem(), qt = isQT() && !xem, tinh = S.th.find(x => x.tinh_ma === p.tinh_ma);
+  const canWithdraw = !qt && !xem && ['cho_duyet', 'tu_choi'].includes(p.trang_thai);
   openModal(`<div class="mh"><div><div class="eyebrow">${p.tinh_ma} – ${esc(tinh ? tinh.ten : '')} · <span class="pill ${TT[p.trang_thai][0]}">${TT[p.trang_thai][1]}</span></div><h2 class="mono" style="overflow-wrap:anywhere;margin-top:4px">${esc(p.so_po)}</h2></div><button class="iconbtn" data-act="closeModal" aria-label="Đóng">${ic('x')}</button></div>
   <div class="mb">
-    ${p.trang_thai === 'tu_choi' ? `<div class="note k-crit"><b>Lý do từ chối:</b> ${esc(p.ly_do_tu_choi)}${!qt ? '<br>Sửa thông tin rồi bấm "Lưu và gửi lại".' : ''}</div>` : ''}
-    <form id="poEdit" class="stack" novalidate>
+    ${p.trang_thai === 'tu_choi' ? `<div class="note k-crit"><b>Lý do từ chối:</b> ${esc(p.ly_do_tu_choi)}${!qt && !xem ? '<br>Sửa thông tin rồi bấm "Lưu và gửi lại".' : ''}</div>` : ''}
+    <form id="poEdit" class="stack" novalidate><fieldset class="khoa stack" ${xem ? 'disabled' : ''}>
       <div class="row">
         <div class="fg"><label for="e_so">Số P/O</label><input type="text" id="e_so" value="${esc(p.so_po)}"></div>
         <div class="fg"><label for="e_ngay">Ngày ký</label><input type="date" id="e_ngay" value="${esc(p.ngay_ky || '')}" max="${today()}"></div>
@@ -635,11 +638,11 @@ async function xemPo(id) {
         <div class="fg"><label>Gồm VAT (đ)</label><input type="text" id="e_tong" value="${fmt(p.gt_gom_vat)}" readonly></div>
       </div>
       <div class="row">
-        <div class="fg"><label for="e_qt">Giá trị quyết toán gồm VAT (đ)</label><input type="text" inputmode="numeric" id="e_qt" value="${fmt(p.gt_quyet_toan)}" placeholder="Nhập khi đã quyết toán"></div>
+        <div class="fg"><label for="e_qt">Giá trị quyết toán gồm VAT (đ)</label><input type="text" inputmode="numeric" id="e_qt" value="${fmt(p.gt_quyet_toan)}" placeholder="${xem ? 'Chưa quyết toán' : 'Nhập khi đã quyết toán'}"></div>
         <div class="fg"><label for="e_td">Tiến độ</label><select id="e_td">${[...new Set([p.tien_do, ...TIEN_DO])].map(t => `<option ${p.tien_do === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
         <div class="fg"><label for="e_sl">Số lượng trạm/tuyến</label><input type="number" id="e_sl" value="${esc(p.so_luong ?? '')}"></div>
       </div>
-    </form>
+    </fieldset></form>
     <dl class="kv"><dt>Người nhập</dt><dd>${esc(p.nguoi_tao || '')}</dd><dt>Nguồn</dt><dd>${esc(p.nguon)}</dd><dt>Gửi lúc</dt><dd>${dmyhm(p.created_at)}</dd>
       ${p.duyet_boi ? `<dt>${p.trang_thai === 'tu_choi' ? 'Từ chối bởi' : 'Duyệt bởi'}</dt><dd>${esc(p.duyet_boi)}${p.duyet_luc ? ' · ' + dmyhm(p.duyet_luc) : ''}</dd>` : ''}</dl>
     ${qt && p.trang_thai !== 'tu_choi' ? `<div class="fg"><label for="e_ly">Lý do từ chối (bắt buộc khi từ chối)</label><input type="text" id="e_ly" placeholder="VD: Sai số P/O, đề nghị kiểm tra lại"></div>` : ''}
@@ -650,7 +653,7 @@ async function xemPo(id) {
     ${qt ? `<button class="btn danger" data-act="xoaPo" data-v="${p.id}">${ic('trash')}Xóa</button>` : canWithdraw ? `<button class="btn danger" data-act="xoaPo" data-v="${p.id}">${ic('trash')}Rút PO</button>` : ''}
     <span style="flex:1"></span>
     ${qt && p.trang_thai !== 'tu_choi' ? `<button class="btn danger" data-act="tuChoi" data-v="${p.id}">${ic('x')}Từ chối</button>` : ''}
-    <button class="btn" data-act="luuPo" data-v="${p.id}">${ic('edit')}${!qt && p.trang_thai === 'tu_choi' ? 'Lưu và gửi lại' : 'Lưu thay đổi'}</button>
+    ${xem ? '<button class="btn" data-act="closeModal">Đóng</button>' : `<button class="btn" data-act="luuPo" data-v="${p.id}">${ic('edit')}${!qt && p.trang_thai === 'tu_choi' ? 'Lưu và gửi lại' : 'Lưu thay đổi'}</button>`}
     ${qt && p.trang_thai !== 'da_duyet' ? `<button class="btn ok" data-act="duyet1" data-v="${p.id}">${ic('check')}Duyệt</button>` : ''}
   </div>`);
   const upd = () => { $('#e_tong').value = fmt(digits($('#e_gt').value) + digits($('#e_vat').value)); };
@@ -668,15 +671,15 @@ function docSuaPo() {
 /* ---------- Hạn mức (quản trị) ---------- */
 function vHanMuc() {
   if (!S.pbLoaded) { S.pbLoaded = true; taiPb(); return `<div class="card empty">Đang tải các phiên bản hạn mức…</div>`; }
-  if (!S.pbs.length) return `<div class="card empty">HĐ chưa có phiên bản hạn mức. <button class="btn sm" data-act="pbMoi">Tạo dự thảo</button></div>`;
+  if (!S.pbs.length) return `<div class="card empty">HĐ chưa có phiên bản hạn mức. ${isXem() ? '' : '<button class="btn sm" data-act="pbMoi">Tạo dự thảo</button>'}</div>`;
   const hd = curHd(), b = S.pbs.find(x => x.id === S.pbId) || S.pbs[0];
-  const edit = b.trang_thai === 'du_thao';
+  const edit = b.trang_thai === 'du_thao' && !isXem();
   const ap = S.pbs.find(x => x.trang_thai === 'ap_dung');
   const curMap = Object.fromEntries(rows().map(x => [x.ma, x]));
   const tag = t => t === 'ap_dung' ? '<span class="pill k-ok">Đang áp dụng</span>' : t === 'du_thao' ? '<span class="pill k-warn">Dự thảo</span>' : '<span class="pill k-none">Hết hiệu lực</span>';
   const rws = (S.pbRows || []).map(r => { const v = S.pbEdit[r.tinh_ma] ?? Number(r.han_muc); const c = curMap[r.tinh_ma]; return { ma: r.tinh_ma, ten: r.ten, kv: r.kv, v, cur: c ? c.hm : 0, dk: c ? c.dk : 0 }; });
   return `<div class="card stack">
-    <div class="card-h" style="margin:0"><h2>Phiên bản hạn mức</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="pbMoi">${ic('plus')}Tạo dự thảo mới</button></div></div>
+    <div class="card-h" style="margin:0"><h2>Phiên bản hạn mức</h2><div style="display:flex;gap:8px;flex-wrap:wrap">${isXem() ? '' : `<button class="btn sm" data-act="pbMoi">${ic('plus')}Tạo dự thảo mới</button>`}</div></div>
     <div class="pbs">${S.pbs.map(x => `<button class="pbcard" data-act="pbChon" data-v="${x.id}" aria-pressed="${x.id === b.id}"><b>${esc(x.ten)}</b><span class="small muted">${x.ngay_hieu_luc ? 'Hiệu lực ' + dmy(x.ngay_hieu_luc) : 'Tạo ' + dmy(x.created_at)}</span><span>${tag(x.trang_thai)} <span class="small num">${ty(x.tong)}</span></span></button>`).join('')}</div>
   </div>
   <div class="card stack">
@@ -686,7 +689,7 @@ function vHanMuc() {
       <div class="fg"><label for="pb_ng">Ngày hiệu lực</label><input type="date" id="pb_ng" value="${esc(b.ngay_hieu_luc || '')}" ${edit ? '' : 'readonly'}></div>
     </div>
     <div class="sumline" id="pb_sum"></div>
-    <div class="actions">${edit ? `<button class="btn danger" data-act="pbXoa">${ic('trash')}Xóa dự thảo</button><span style="flex:1"></span><button class="btn" data-act="pbDan">${ic('paste')}Dán từ Excel</button><button class="btn" data-act="pbLuu">${ic('edit')}Lưu dự thảo</button><button class="btn primary" data-act="pbBanHanh">${ic('check')}Ban hành</button>` : `<span class="muted small">${b.trang_thai === 'ap_dung' ? 'Phiên bản đang áp dụng. Muốn thay đổi, tạo dự thảo mới (sao chép từ bản này).' : 'Phiên bản đã hết hiệu lực, chỉ xem.'}</span>`}</div>
+    <div class="actions">${edit ? `<button class="btn danger" data-act="pbXoa">${ic('trash')}Xóa dự thảo</button><span style="flex:1"></span><button class="btn" data-act="pbDan">${ic('paste')}Dán từ Excel</button><button class="btn" data-act="pbLuu">${ic('edit')}Lưu dự thảo</button><button class="btn primary" data-act="pbBanHanh">${ic('check')}Ban hành</button>` : `<span class="muted small">${b.trang_thai === 'du_thao' ? 'Bản dự thảo, chưa ban hành.' : b.trang_thai === 'ap_dung' ? 'Phiên bản đang áp dụng.' + (isXem() ? '' : ' Muốn thay đổi, tạo dự thảo mới (sao chép từ bản này).') : 'Phiên bản đã hết hiệu lực, chỉ xem.'}</span>`}</div>
   </div>
   ${S.pbRows ? `<div class="tbl"><table><thead><tr><th>Mã</th><th>Viettel tỉnh/TP</th><th>KV</th><th class="num">Đã ký PO (đ)</th><th class="num">HM đang áp dụng (đ)</th><th class="num">HM phiên bản này (đ)</th><th class="num">Chênh lệch (đ)</th><th class="num">Tỷ lệ theo bản này</th></tr></thead>
   <tbody>${rws.map(r => { const d = r.v - r.cur; return `<tr><td><b>${r.ma}</b></td><td>${esc(r.ten)}</td><td>${r.kv}</td><td class="num">${fmt(r.dk)}</td><td class="num">${fmt(r.cur)}</td>
@@ -721,7 +724,7 @@ async function luuPb() {
 /* ---------- HĐ khung ---------- */
 function vHd() {
   const L = [...S.hds].sort((a, b) => b.nam - a.nam || a.loai.localeCompare(b.loai));
-  return `<div class="toolbar"><span class="muted small">Mỗi HĐ khung có hạn mức, PO và báo cáo riêng; không cộng chung giữa các HĐ.</span><button class="btn sm primary" data-act="hdMoi">${ic('plus')}Thêm HĐ khung</button></div>
+  return `<div class="toolbar"><span class="muted small">Mỗi HĐ khung có hạn mức, PO và báo cáo riêng; không cộng chung giữa các HĐ.</span>${isXem() ? '' : `<button class="btn sm primary" data-act="hdMoi">${ic('plus')}Thêm HĐ khung</button>`}</div>
   <div class="tbl"><table><thead><tr><th>Loại</th><th>Năm</th><th>Số HĐ</th><th>Tên HĐ</th><th>Đối tác</th><th>Ngày ký</th><th>Hết hạn</th><th class="num">Giá trị (đ)</th><th>Hạn mức áp dụng</th><th>Trạng thái</th></tr></thead>
   <tbody>${L.map(h => `<tr class="click" data-act="hdSua" data-v="${h.id}"><td style="white-space:nowrap">${ic(LOAI[h.loai].ic)} ${LOAI[h.loai].ngan}</td><td>${h.nam}</td><td class="mono">${esc(h.so_hd)}</td><td><div class="nd">${esc(h.ten)}</div></td><td>${esc(h.doi_tac || '')}</td>
     <td>${dmy(h.ngay_ky)}</td><td>${dmy(h.ngay_het_han) || '<span class="pill k-warn">Chưa nhập</span>'}</td><td class="num">${fmt(h.gia_tri)}</td><td>${h.pb ? esc(h.pb.ten) : '<span class="pill k-warn">Chưa ban hành</span>'}</td>
@@ -730,8 +733,8 @@ function vHd() {
 function hdForm(h) {
   const n = new Date().getFullYear();
   h = h || { loai: S.loai, nam: n, so_hd: '', ten: '', doi_tac: '', ngay_ky: '', ngay_het_han: '', gia_tri: '', ty_le_han_muc: 0.95, tu_dong_duyet: false, trang_thai: 'dang_thuc_hien', ghi_chu: '' };
-  openModal(`<div class="mh"><h2>${h.id ? 'Sửa HĐ khung' : 'Thêm HĐ khung'}</h2><button class="iconbtn" data-act="closeModal" aria-label="Đóng">${ic('x')}</button></div>
-  <form class="mb" id="hdF" novalidate>
+  openModal(`<div class="mh"><h2>${isXem() ? 'Thông tin HĐ khung' : h.id ? 'Sửa HĐ khung' : 'Thêm HĐ khung'}</h2><button class="iconbtn" data-act="closeModal" aria-label="Đóng">${ic('x')}</button></div>
+  <form class="mb" id="hdF" novalidate><fieldset class="khoa stack" ${isXem() ? 'disabled' : ''}>
     <div class="row">
       <div class="fg"><label for="h_loai">Loại HĐ</label><select id="h_loai">${Object.entries(LOAI).map(([k, v]) => `<option value="${k}" ${h.loai === k ? 'selected' : ''}>${v.ten}</option>`).join('')}</select></div>
       <div class="fg"><label for="h_nam">Năm</label><input type="number" id="h_nam" value="${h.nam}" min="2020" max="2100"></div>
@@ -752,25 +755,26 @@ function hdForm(h) {
     <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="h_auto" ${h.tu_dong_duyet ? 'checked' : ''}> Tự động duyệt PO của tỉnh nếu còn trong hạn mức</label>
     <div class="fg"><label for="h_gc">Ghi chú</label><textarea id="h_gc" rows="2">${esc(h.ghi_chu || '')}</textarea></div>
     ${h.id ? '' : '<div class="note k-info">HĐ mới được tạo kèm một dự thảo hạn mức bằng 0 cho 34 tỉnh. Nhập hạn mức ở mục Hạn mức rồi ban hành.</div>'}
-  </form>
-  <div class="mf">${h.id && isQT() ? (() => { const ly = h.so_po ? `đã có ${h.so_po} PO` : h.pb ? 'đã ban hành hạn mức' : '';
+  </fieldset></form>
+  <div class="mf">${h.id && isQT() && !isXem() ? (() => { const ly = h.so_po ? `đã có ${h.so_po} PO` : h.pb ? 'đã ban hành hạn mức' : '';
       return `<button class="btn danger" data-act="hdXoa" data-v="${h.id}" ${ly ? `disabled title="Không xóa được: HĐ ${ly}. Chuyển trạng thái sang Đã kết thúc nếu không dùng nữa."` : ''}>${ic('trash')}Xóa HĐ khung</button>${ly ? `<span class="small muted" style="align-self:center">Không xóa được: HĐ ${ly}</span>` : ''}`; })() : ''}
-    <span style="flex:1"></span><button class="btn" data-act="closeModal">Hủy</button><button class="btn primary" data-act="hdLuu" data-v="${h.id || ''}">${ic('check')}Lưu</button></div>`);
+    <span style="flex:1"></span><button class="btn" data-act="closeModal">${isXem() ? 'Đóng' : 'Hủy'}</button>${isXem() ? '' : `<button class="btn primary" data-act="hdLuu" data-v="${h.id || ''}">${ic('check')}Lưu</button>`}</div>`);
 }
 
 /* ---------- Tài khoản & tỉnh ---------- */
 function vTaiKhoan() {
   if (!S.tk) { rpc('ds_tai_khoan').then(r => { S.tk = r; render(); }).catch(e => toast(e.message, true)); return `<div class="card empty">Đang tải…</div>`; }
   const chuaDoi = S.tk.filter(a => a.mk_ban_dau).length;
-  return `<div class="toolbar"><span class="muted small">Tên đăng nhập của tỉnh là mã tỉnh. Mật khẩu ban đầu hiển thị cho P.QLHT đến khi tỉnh đổi mật khẩu (bắt buộc ở lần đăng nhập đầu). ${chuaDoi} tài khoản chưa đổi.</span>
-    <button class="btn sm primary" data-act="xuatTk">${ic('download')}Xuất danh sách tài khoản</button></div>
-  <div class="tbl"><table><thead><tr><th>Tên đăng nhập</th><th>Đơn vị</th><th>KV</th><th>Email nhận thông báo</th><th>Mật khẩu ban đầu</th><th>Tình trạng</th><th>Đăng nhập gần nhất</th><th></th></tr></thead>
+  const xem = isXem();
+  return `<div class="toolbar"><span class="muted small">${xem ? 'Danh sách tài khoản (chỉ xem). Mật khẩu ban đầu không hiển thị cho tài khoản chỉ xem.</span></div>' : `Tên đăng nhập của tỉnh là mã tỉnh. Mật khẩu ban đầu hiển thị cho P.QLHT đến khi tỉnh đổi mật khẩu (bắt buộc ở lần đăng nhập đầu). ${chuaDoi} tài khoản chưa đổi.</span>
+    <button class="btn sm primary" data-act="xuatTk">${ic('download')}Xuất danh sách tài khoản</button></div>`}
+  <div class="tbl"><table><thead><tr><th>Tên đăng nhập</th><th>Đơn vị</th><th>KV</th><th>Email nhận thông báo</th>${xem ? '' : '<th>Mật khẩu ban đầu</th>'}<th>Tình trạng</th><th>Đăng nhập gần nhất</th>${xem ? '' : '<th></th>'}</tr></thead>
   <tbody>${S.tk.map(a => `<tr><td><b>${esc(a.ten_dn)}</b></td><td>${esc(a.vai_tro === 'tinh' ? 'Viettel ' + a.tinh_ten : a.ho_ten || 'Quản trị')}</td><td>${a.kv || ''}</td>
-    <td>${a.vai_tro === 'tinh' ? `<input type="email" data-email="${a.tinh_ma}" value="${esc(a.email || '')}" placeholder="email@…" style="width:230px" aria-label="Email ${a.tinh_ma}">` : '<span class="muted small">Cấu hình ở mục Cấu hình</span>'}</td>
-    <td>${a.mk_ban_dau ? `<span class="mono" style="font-size:13px">${esc(a.mk_ban_dau)}</span> <button class="btn sm" data-act="copyMk" data-v="${esc(a.mk_ban_dau)}" title="Sao chép">Chép</button>` : '<span class="muted small">—</span>'}</td>
+    <td>${a.vai_tro === 'chi_xem' ? '<span class="muted small">—</span>' : a.vai_tro === 'tinh' ? xem ? esc(a.email || '') || '<span class="muted small">Chưa khai báo</span>' : `<input type="email" data-email="${a.tinh_ma}" value="${esc(a.email || '')}" placeholder="email@…" style="width:230px" aria-label="Email ${a.tinh_ma}">` : '<span class="muted small">Cấu hình ở mục Cấu hình</span>'}</td>
+    ${xem ? '' : `<td>${a.mk_ban_dau ? `<span class="mono" style="font-size:13px">${esc(a.mk_ban_dau)}</span> <button class="btn sm" data-act="copyMk" data-v="${esc(a.mk_ban_dau)}" title="Sao chép">Chép</button>` : '<span class="muted small">—</span>'}</td>`}
     <td>${!a.co_mk ? '<span class="pill k-warn">Chưa cấp</span>' : a.phai_doi_mk ? '<span class="pill k-warn">Chưa đổi MK</span>' : '<span class="pill k-ok">Đã đổi MK</span>'}${a.khoa ? ' <span class="pill k-crit">Đang khóa</span>' : ''}</td>
     <td>${a.dang_nhap_cuoi ? dmyhm(a.dang_nhap_cuoi) : '<span class="muted">Chưa</span>'}</td>
-    <td style="white-space:nowrap">${a.ten_dn !== S.user.ten_dn ? `<button class="btn sm" data-act="capMk" data-v="${esc(a.ten_dn)}">${ic('key')}${a.co_mk ? 'Đặt lại MK' : 'Cấp MK'}</button> <button class="btn sm ${a.khoa ? '' : 'danger'}" data-act="khoaTk" data-v="${esc(a.ten_dn)}" data-k="${a.khoa ? 0 : 1}">${a.khoa ? 'Mở khóa' : 'Khóa'}</button>` : '<span class="muted small">Tài khoản đang dùng</span>'}</td></tr>`).join('')}</tbody></table></div>`;
+    ${xem ? '' : `<td style="white-space:nowrap">${a.ten_dn !== S.user.ten_dn ? `<button class="btn sm" data-act="capMk" data-v="${esc(a.ten_dn)}">${ic('key')}${a.co_mk ? 'Đặt lại MK' : 'Cấp MK'}</button> <button class="btn sm ${a.khoa ? '' : 'danger'}" data-act="khoaTk" data-v="${esc(a.ten_dn)}" data-k="${a.khoa ? 0 : 1}">${a.khoa ? 'Mở khóa' : 'Khóa'}</button>` : '<span class="muted small">Tài khoản đang dùng</span>'}</td>`}</tr>`).join('')}</tbody></table></div>`;
 }
 function matKhauNgauNhien() {
   const a = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789', buf = new Uint32Array(10); crypto.getRandomValues(buf);
@@ -787,11 +791,11 @@ function vNhatKy() {
 }
 function vCauHinh() {
   if (!S.ch) { rpc('lay_cau_hinh').then(r => { S.ch = r; render(); }).catch(e => toast(e.message, true)); return `<div class="card empty">Đang tải…</div>`; }
-  return `<form class="card stack" id="chF" style="max-width:760px" novalidate><h2>Thông báo email</h2>
+  return `<form class="card stack" id="chF" style="max-width:760px" novalidate><h2>Thông báo email</h2><fieldset class="khoa stack" ${isXem() ? 'disabled' : ''}>
     <div class="fg"><label for="c_em">Email P.QLHT nhận thông báo (cách nhau dấu phẩy)</label><input type="text" id="c_em" value="${esc(S.ch.email_quan_tri || '')}"><span class="hint">Nhận email khi tỉnh đăng ký/sửa PO, tổng hợp tuần và cảnh báo hạn mức.</span></div>
     <div class="fg"><label for="c_dm">Đầu mối hỗ trợ (in cuối email)</label><input type="text" id="c_dm" value="${esc(S.ch.dau_moi || '')}"></div>
     <div class="fg"><label for="c_url">Địa chỉ trang web (gắn vào email)</label><input type="text" id="c_url" value="${esc(S.ch.app_url || location.origin)}"></div>
-    <div class="actions"><button class="btn primary" type="submit">${ic('check')}Lưu cấu hình</button></div></form>
+    </fieldset>${isXem() ? '' : `<div class="actions"><button class="btn primary" type="submit">${ic('check')}Lưu cấu hình</button></div>`}</form>
   <div class="card stack" style="max-width:760px"><h2>Lịch gửi email tự động</h2>
     <div class="small">• Có PO đăng ký mới / tỉnh sửa PO: gửi P.QLHT trong vòng 10 phút.<br>• PO được duyệt hoặc bị từ chối: gửi email tỉnh (nếu đã khai báo).<br>• Cảnh báo hạn mức khi tỉnh đạt 80% và 100%: kiểm tra 7h30 hằng ngày, mỗi mốc gửi một lần.<br>• Tổng hợp tuần: 8h00 sáng thứ Hai, gửi P.QLHT và các tỉnh có email.</div></div>`;
 }
@@ -921,7 +925,7 @@ async function xuatTaiKhoan() {
 }
 
 /* ---------- Modal ---------- */
-function openModal(html, small) { $('#modal').innerHTML = `<div class="modal" data-act="bgModal"><div class="box ${small === 'lg' ? 'lg' : small ? 'sm' : ''}" role="dialog" aria-modal="true">${html}</div></div>`; const f = $('#modal input:not([readonly]),#modal textarea'); if (f) setTimeout(() => f.focus(), 30); }
+function openModal(html, small) { $('#modal').innerHTML = `<div class="modal" data-act="bgModal"><div class="box ${small === 'lg' ? 'lg' : small ? 'sm' : ''}" role="dialog" aria-modal="true">${html}</div></div>`; const f = $('#modal input:not([readonly]),#modal textarea'); if (f && !f.matches(':disabled')) setTimeout(() => f.focus(), 30); }
 function closeModal() { if (S.batBuocDoiMk && S.user && S.user.phai_doi_mk) return; $('#modal').innerHTML = ''; }
 function xacNhan(tieuDe, noiDung, nut, fn, nguyHiem) {
   openModal(`<div class="mh"><h2>${tieuDe}</h2></div><div class="mb"><div>${noiDung}</div></div><div class="mf"><button class="btn" data-act="closeModal">Hủy</button><button class="btn ${nguyHiem ? 'danger' : 'primary'}" id="xnOk">${nut}</button></div>`, true);
@@ -939,7 +943,7 @@ function afterRender() {
     docForm(); veKiemTra();
   }
   if (S.tab === 'hanmuc') veTongPb();
-  if (S.tab === 'cauhinh' && $('#chF')) $('#chF').addEventListener('submit', async e => {
+  if (S.tab === 'cauhinh' && !isXem() && $('#chF')) $('#chF').addEventListener('submit', async e => {
     e.preventDefault();
     await chay(() => rpc('luu_cau_hinh', { p: { email_quan_tri: $('#c_em').value.trim(), dau_moi: $('#c_dm').value.trim(), app_url: $('#c_url').value.trim() } }), 'Đã lưu cấu hình');
     S.ch = null; render();
@@ -949,7 +953,7 @@ function afterRender() {
 /* ---------- Xử lý thao tác ---------- */
 const ACT = {
   logout: () => dangXuat(),
-  tab: d => { S.tab = d.v; if (d.v !== 'dangky') S.form = null; render(); window.scrollTo({ top: 0 }); },
+  tab: d => { if (d.v === 'dangky' && isXem()) return; S.tab = d.v; if (d.v !== 'dangky') S.form = null; render(); window.scrollTo({ top: 0 }); },
   loai: async d => { chonLoai(d.v); await taiHd(); },
   st: d => { S.st = S.st === d.v ? '' : d.v; render(); },
   more: () => { S.lim += 80; render(); },
@@ -1028,7 +1032,7 @@ const ACT = {
   },
   hdMoi: () => hdForm(null),
   hdXoa: d => {
-    if (!isQT()) return;
+    if (!isQT() || isXem()) return;
     const h = S.hds.find(x => x.id === Number(d.v)); if (!h) return;
     xacNhan('Xóa HĐ khung?', `Xóa <b>${esc(nhanHd(h))}</b> cùng các dự thảo hạn mức đi kèm. Chỉ xóa được HĐ chưa có PO và chưa ban hành hạn mức; thao tác được ghi nhật ký.`, 'Xóa HĐ khung', async () => {
       await chay(() => rpc('xoa_hd', { p_hd: h.id }), 'Đã xóa HĐ khung');
